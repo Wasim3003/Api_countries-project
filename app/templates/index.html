@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Country Explorer 3D</title>
+
+<script src="https://unpkg.com/three@0.158.0/build/three.min.js"></script>
+
+<style>
+    body{
+        margin:0;
+        background:radial-gradient(circle at top, #020617 0, #00010a 45%, #000 100%);
+        font-family:system-ui;
+        color:white;
+        overflow-x:hidden;
+    }
+    .searchbox{
+        width:100%;
+        position:fixed;
+        top:0;
+        left:0;
+        background:rgba(3,7,18,0.85);
+        padding:20px;
+        text-align:center;
+        z-index:10;
+        backdrop-filter:blur(10px);
+        box-shadow:0 8px 24px rgba(0,0,0,0.6);
+    }
+    input{
+        padding:12px 14px;
+        border:none;
+        border-radius:999px;
+        width:260px;
+        outline:none;
+        background:#020617;
+        color:#e5e7eb;
+        border:1px solid rgba(148,163,184,0.5);
+    }
+    input::placeholder{
+        color:#6b7280;
+    }
+    button{
+        padding:12px 18px;
+        margin-left:8px;
+        background:linear-gradient(135deg,#38bdf8,#6366f1);
+        border:none;
+        border-radius:999px;
+        color:white;
+        cursor:pointer;
+        font-weight:600;
+        box-shadow:0 10px 30px rgba(56,189,248,0.5);
+    }
+    #globe{
+        width:100%;
+        height:80vh;
+        margin-top:100px;
+    }
+
+    .bubble{
+        position:absolute;
+        top:120px;
+        right:30px;
+        width:350px;
+        background:rgba(3,7,18,0.85);
+        padding:20px;
+        border-radius:16px;
+        border:1px solid rgba(148,163,184,0.5);
+        backdrop-filter:blur(12px);
+        box-shadow:0 20px 50px rgba(0,0,0,0.8);
+        font-size:14px;
+        line-height:1.4;
+        transform-origin:top right;
+        transition:opacity .6s ease, transform .6s ease;
+    }
+    .bubble--hidden{
+        opacity:0;
+        transform:translateY(12px) scale(0.98);
+        pointer-events:none;
+    }
+    .bubble--visible{
+        opacity:1;
+        transform:translateY(0) scale(1);
+        pointer-events:auto;
+    }
+    .flag{
+        width:120px;
+        border-radius:8px;
+        margin-bottom:8px;
+    }
+    .coat{
+        width:100px;
+        margin-top:10px;
+        display:block;
+    }
+    .bubble h2{
+        margin:6px 0 8px;
+        letter-spacing:0.08em;
+    }
+    .bubble p{
+        margin:4px 0;
+    }
+    .bubble a{
+        color:#38bdf8;
+        text-decoration:none;
+    }
+</style>
+
+</head>
+<body>
+
+<form action="" method="post">
+    {% csrf_token %}
+    <div class="searchbox">
+        <input type="text" name="country" placeholder="Enter Country">
+        <button type="submit">Search</button>
+    </div>
+</form>
+
+<div id="globe"></div>
+
+{% if data %}
+<div id="country-bubble" class="bubble bubble--hidden">
+    {% with d=data.0 %}
+    
+    <img class="flag" src="{{ d.flags.png }}" alt="Flag">
+
+    {% if d.coatOfArms.png %}
+    <img class="coat" src="{{ d.coatOfArms.png }}" alt="Coat of arms">
+    {% endif %}
+
+    <h2>{{ d.name.common|upper }}</h2>
+
+    <p><b>Native Name:</b> 
+        {% for x,v in d.name.nativeName.items %}
+            {{ v.common }}
+        {% endfor %}
+    </p>
+
+    <p><b>Country Code:</b> {{ d.cca2 }}</p>
+    <p><b>Independent:</b> {{ d.independent }}</p>
+
+    <p><b>Currency:</b>
+        {% for k,v in d.currencies.items %}
+            {{ k }} ({{ v.symbol }})
+        {% endfor %}
+    </p>
+
+    <p><b>Calling Code:</b> +{{ d.idd.root }}{{ d.idd.suffixes.0 }}</p>
+    <p><b>Capital:</b> {{ d.capital.0 }}</p>
+    <p><b>Region:</b> {{ d.region }}</p>
+    <p><b>Subregion:</b> {{ d.subregion }}</p>
+    <p><b>LatLng:</b> {{ d.latlng }}</p>
+
+    <p><b>Borders:</b> {{ d.borders }}</p>
+
+    <p><b>Languages:</b>
+    {% for x,v in d.languages.items %}
+       {{ v }}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+    </p>
+
+    <p><b>Maps:</b> <a href="{{ d.maps.googleMaps }}" target="_blank">Open Google Maps</a></p>
+
+    <p><b>Population:</b> {{ d.population }}</p>
+    <p><b>Timezones:</b> {{ d.timezones }}</p>
+
+    <p><b>Start Of Week:</b> {{ d.startOfWeek }}</p>
+
+    {% if d.postalCode.format %}
+    <p><b>Postal Format:</b> {{ d.postalCode.format }}</p>
+    {% endif %}
+
+    {% endwith %}
+</div>
+{% endif %}
+
+<script>
+(function(){
+    const container = document.getElementById("globe");
+    const bubble    = document.getElementById("country-bubble");
+
+    let w = container.clientWidth;
+    let h = container.clientHeight;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 1000);
+    camera.position.set(0, 0, 5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    container.appendChild(renderer.domElement);
+
+    // ---- LIGHTS ----
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambient);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(5, 3, 5);
+    scene.add(dirLight);
+
+    // ---- EARTH (REALISTIC TEXTURE) ----
+    const earthGeo = new THREE.SphereGeometry(1.4, 64, 64);
+    const earthMat = new THREE.MeshPhongMaterial({
+        color: 0xffffff,
+        specular: 0x333333,
+        shininess: 15
+    });
+    const earth = new THREE.Mesh(earthGeo, earthMat);
+    scene.add(earth);
+
+    new THREE.TextureLoader().load(
+      "https://threejs.org/examples/textures/land_ocean_ice_cloud_2048.jpg",
+      (tex) => {
+        earthMat.map = tex;
+        earthMat.needsUpdate = true;
+      }
+    );
+
+    // ---- ATMOSPHERE GLOW ----
+    const atmoGeo = new THREE.SphereGeometry(1.45, 64, 64);
+    const atmoMat = new THREE.MeshPhongMaterial({
+        color: 0x3b82f6,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.BackSide
+    });
+    const atmosphere = new THREE.Mesh(atmoGeo, atmoMat);
+    scene.add(atmosphere);
+
+    // ---- 3D PIN GROUP (big, bright) ----
+    const pinGroup = new THREE.Group();
+    const pinMaterial = new THREE.MeshBasicMaterial({ color: 0xff2222 }); // always bright red
+
+    // round head
+    const headGeo = new THREE.SphereGeometry(0.14, 24, 24);
+    const headMesh = new THREE.Mesh(headGeo, pinMaterial);
+    headMesh.position.y = 0.16;
+    pinGroup.add(headMesh);
+
+    // pointed tip
+    const tipGeo = new THREE.ConeGeometry(0.09, 0.35, 24);
+    const tipMesh = new THREE.Mesh(tipGeo, pinMaterial);
+    tipMesh.position.y = -0.02;
+    tipMesh.rotation.x = Math.PI; // point down
+    pinGroup.add(tipMesh);
+
+    // black outline ring
+    const ringGeo = new THREE.TorusGeometry(0.12, 0.018, 12, 32);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.y = 0.16;
+    pinGroup.add(ringMesh);
+
+    pinGroup.visible = false;
+    scene.add(pinGroup);
+
+    function latlon(lat, lon, r){
+        const phi   = (90 - lat) * (Math.PI / 180);
+        const theta = (lon + 180) * (Math.PI / 180);
+
+        return new THREE.Vector3(
+            -r * Math.sin(phi) * Math.cos(theta),
+             r * Math.cos(phi),
+             r * Math.sin(phi) * Math.sin(theta)
+        );
+    }
+
+    // ---- DEFAULT CENTER ----
+    let targetLat = 20.5937;  // India
+    let targetLon = 78.9629;
+
+    // ---- COORDS FROM DJANGO/API ----
+    {% if data %}
+    {% with d=data.0 %}
+        targetLat = {{ d.latlng.0 }};
+        targetLon = {{ d.latlng.1 }};
+    {% endwith %}
+    {% endif %}
+
+    // ---- ROTATION CONTROL ----
+    let autoRotate = true;      // rotate on first load
+    let rotationSpeed = 0.0015; // slow spin
+
+    // Place and orient 3D pin on globe
+    function placePin(lat, lon) {
+        // just outside the globe surface
+        const surface = latlon(lat, lon, 1.4);
+        const normal  = surface.clone().normalize();
+        const pos     = surface.clone().add(normal.clone().multiplyScalar(0.25)); // lift a bit
+
+        pinGroup.position.copy(pos);
+
+        // rotate so pin points toward the globe
+        const up = new THREE.Vector3(0, 1, 0);
+        const quat = new THREE.Quaternion().setFromUnitVectors(up, normal);
+        pinGroup.quaternion.copy(quat);
+
+        pinGroup.visible = true;
+    }
+
+    // Smooth focus animation to country and then STOP
+    function focusOnCountry(lat, lon) {
+        const surface = latlon(lat, lon, 1.4);
+
+        // stop free rotation immediately
+        autoRotate = false;
+        rotationSpeed = 0;
+
+        const targetY = Math.atan2(surface.x, surface.z);
+        const targetX = Math.atan2(
+            surface.y,
+            Math.sqrt(surface.x * surface.x + surface.z * surface.z)
+        );
+
+        const startRotX = earth.rotation.x;
+        const startRotY = earth.rotation.y;
+        const startZ    = camera.position.z;
+
+        const steps = 120;
+        let frame = 0;
+
+        function animateToTarget() {
+            frame++;
+            const t = Math.min(frame / steps, 1);
+
+            earth.rotation.y = startRotY + (targetY - startRotY) * t;
+            earth.rotation.x = startRotX + (targetX - startRotX) * t;
+
+            const zoomTarget = 3.1;
+            camera.position.z = startZ + (zoomTarget - startZ) * t;
+
+            if (t < 1) {
+                requestAnimationFrame(animateToTarget);
+            } else {
+                // place big red pin at final location
+                placePin(lat, lon);
+
+                // show speech bubble
+                if (bubble) {
+                    bubble.classList.remove("bubble--hidden");
+                    bubble.classList.add("bubble--visible");
+                }
+            }
+        }
+
+        animateToTarget();
+    }
+
+    // Main render loop
+    function animate(){
+        requestAnimationFrame(animate);
+        if (autoRotate) {
+            earth.rotation.y += rotationSpeed;
+        }
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    // Resize handling
+    window.addEventListener('resize', () => {
+        const newW = container.clientWidth;
+        const newH = container.clientHeight;
+        if (!newW || !newH) return;
+        renderer.setSize(newW, newH);
+        camera.aspect = newW / newH;
+        camera.updateProjectionMatrix();
+    });
+
+    // When a country was searched (have data), focus, stop, pin, then show bubble
+    {% if data %}
+    setTimeout(() => {
+        focusOnCountry(targetLat, targetLon);
+    }, 600);
+    {% endif %}
+
+})();
+</script>
+
+</body>
+</html>
